@@ -67,10 +67,6 @@ const parseQuiz = (raw: any): { starter: Question[]; exit: Question[] } => {
   };
 };
 
-const hasQuizQuestions = (raw: any): boolean => {
-  const q = parseQuiz(raw);
-  return q.exit.length > 0 || q.starter.length > 0;
-};
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function ExternalLessonViewer() {
@@ -93,6 +89,9 @@ export default function ExternalLessonViewer() {
 
   // FIX 2: Track whether the video has been watched so slides don't
   // display out of sync. Slides are shown AFTER the video ends.
+  const [nextLessonId, setNextLessonId]   = useState<number | null>(null);
+  const [lessonDone, setLessonDone]       = useState(false);
+  const [completing, setCompleting]       = useState(false);
   const [videoEnded, setVideoEnded]       = useState(false);
   const [showSlides, setShowSlides]       = useState(false);
 
@@ -133,15 +132,11 @@ export default function ExternalLessonViewer() {
       // not .length on the object itself. This was the root cause of Year 4
       // "cannot navigate to next topic" — without a quiz detected, lessons
       // auto-completed and submitQuiz (which returns next_lesson_id) never ran.
-      const lessonData = res.data.lesson;
-      const hasQuiz = hasQuizQuestions(lessonData?.quiz_data);
-      if (!hasQuiz && res.data.progress?.status !== "completed") {
-        const completeEp = sid
-          ? `/external/lessons/${id}/progress?student_id=${sid}`
-          : `/external/lessons/${id}/progress`;
-        api.post(completeEp, { status: "completed" }).catch(() => {});
-        setQuizSubmitted(true); // hide quiz section
-      }
+      // Lessons with NO exit quiz are no longer auto-completed on load (that
+      // unlocked the next lesson before the student did anything). They get a
+      // "Complete lesson" button at the bottom instead — see completeLesson().
+      setNextLessonId(res.data.next_lesson_id ?? null);
+      setLessonDone(res.data.progress?.status === "completed");
 
     } catch (err: any) {
       console.error('Lesson fetch error:', err);
@@ -197,6 +192,30 @@ export default function ExternalLessonViewer() {
       }
     } catch (e) { console.error(e); }
     finally { setSubmitting(false); }
+  };
+
+  // For lessons that have no exit quiz: mark complete (unlocks the next lesson)
+  const completeLesson = async () => {
+    if (completing) return;
+    setCompleting(true);
+    try {
+      const sid = localStorage.getItem("active_student_id");
+      const ep  = user?.role === "parent" && sid
+        ? `/external/lessons/${id}/progress?student_id=${sid}`
+        : `/external/lessons/${id}/progress`;
+      const res = await api.post(ep, { status: "completed", video_watched: true });
+      setNextLessonId(res.data.next_lesson_id ?? null);
+      setLessonDone(true);
+      confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+    } catch (e) { console.error(e); }
+    finally { setCompleting(false); }
+  };
+
+  const goToNextLesson = () => {
+    if (!nextLessonId) return;
+    const sid = localStorage.getItem("active_student_id");
+    navigate(sid ? `/external-lessons/${nextLessonId}?student_id=${sid}` : `/external-lessons/${nextLessonId}`);
+    window.location.reload();
   };
 
   const resetQuiz = () => {
@@ -626,7 +645,37 @@ export default function ExternalLessonViewer() {
               <Award size={20} className="group-hover:rotate-12 transition-transform"/>
             </button>
           </div>
-        ) : null}
+        ) : (
+          /* NO EXIT QUIZ: complete the lesson manually, then go to the next one */
+          <div className="text-center pt-4">
+            {!lessonDone ? (
+              <>
+                <p className="text-gray-400 font-bold text-sm mb-6">Finished the video and slides? Mark this lesson as done to unlock the next one:</p>
+                <button onClick={completeLesson} disabled={completing}
+                  className="inline-flex items-center gap-4 bg-[#3F2171] text-white px-14 py-7 rounded-[2.5rem] font-black uppercase text-sm tracking-widest shadow-2xl hover:bg-black transition-all border-b-4 border-green-900 active:translate-y-1 active:border-b-0 disabled:opacity-60">
+                  {completing ? "Saving..." : "Complete Lesson"}
+                  <Award size={20}/>
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-green-700 font-black text-lg mb-6">Lesson Complete! 🎉</p>
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                  {nextLessonId && (
+                    <button onClick={goToNextLesson}
+                      className="w-full sm:w-auto bg-[#3F2171] text-white px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-black transition-all shadow-xl">
+                      Next Lesson ➔
+                    </button>
+                  )}
+                  <button onClick={() => navigate(`/external-subjects/${lesson?.topic?.subject_id}`)}
+                    className="w-full sm:w-auto bg-gray-100 text-gray-700 px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-gray-200 transition-all">
+                    Return to Subject
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </Layout>
   );
