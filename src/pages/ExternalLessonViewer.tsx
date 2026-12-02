@@ -4,7 +4,7 @@ import api from "../api/axios";
 import Layout from "../components/Layout";
 import {
   ArrowLeft, Loader2, CheckCircle2, Award,
-  Target, Lightbulb, AlertTriangle, ChevronRight, 
+  Target, Lightbulb, AlertTriangle, ChevronRight,
   ChevronLeft, Presentation, FileText, Download, HelpCircle
 } from "lucide-react";
 import confetti from "canvas-confetti";
@@ -46,6 +46,33 @@ const playClap = () => {
   } catch { /* not supported */ }
 };
 
+// ─── FIX 1: Correct quiz detection ───────────────────────────────────────────
+// quiz_data is { starter: [...], exit: [...] } — NOT a plain array.
+// Previously used .length directly on the parsed object, which is always
+// undefined (objects have no .length), so every lesson was treated as
+// quiz-less and auto-completed immediately. This stopped the exit quiz from
+// ever running, and therefore next_lesson_id was never returned by the server.
+const parseQuiz = (raw: any): { starter: Question[]; exit: Question[] } => {
+  if (!raw) return { starter: [], exit: [] };
+  let parsed = raw;
+  if (typeof raw === "string") {
+    try { parsed = JSON.parse(raw); } catch { return { starter: [], exit: [] }; }
+  }
+  if (Array.isArray(parsed)) {
+    return { starter: [], exit: parsed };
+  }
+  return {
+    starter: Array.isArray(parsed.starter) ? parsed.starter : [],
+    exit: Array.isArray(parsed.exit) ? parsed.exit : (Array.isArray(parsed.questions) ? parsed.questions : []),
+  };
+};
+
+const hasQuizQuestions = (raw: any): boolean => {
+  const q = parseQuiz(raw);
+  return q.exit.length > 0 || q.starter.length > 0;
+};
+// ─────────────────────────────────────────────────────────────────────────────
+
 export default function ExternalLessonViewer() {
   const { id }   = useParams();
   const navigate = useNavigate();
@@ -63,6 +90,11 @@ export default function ExternalLessonViewer() {
   const [quizResults, setQuizResults]     = useState<any>(null);
   const [studentName, setStudentName]     = useState("Explorer");
   const [submitting, setSubmitting]       = useState(false);
+
+  // FIX 2: Track whether the video has been watched so slides don't
+  // display out of sync. Slides are shown AFTER the video ends.
+  const [videoEnded, setVideoEnded]       = useState(false);
+  const [showSlides, setShowSlides]       = useState(false);
 
   useEffect(() => { fetchLesson(); }, [id]);
 
@@ -90,7 +122,6 @@ export default function ExternalLessonViewer() {
       if (res.data.progress?.status === "completed") { setQuizSubmitted(true); }
 
       // Mark lesson as started immediately so the next lesson unlocks
-      // (The lock check requires a progress record to exist for the previous lesson)
       if (res.data.progress?.status !== "completed") {
         const progressEp = sid
           ? `/external/lessons/${id}/progress?student_id=${sid}`
@@ -98,10 +129,12 @@ export default function ExternalLessonViewer() {
         api.post(progressEp, { status: "in_progress" }).catch(() => {});
       }
 
-      // If no quiz available, auto-complete the lesson (nothing to pass)
+      // FIX 1: Use corrected hasQuizQuestions() — checks inside the object,
+      // not .length on the object itself. This was the root cause of Year 4
+      // "cannot navigate to next topic" — without a quiz detected, lessons
+      // auto-completed and submitQuiz (which returns next_lesson_id) never ran.
       const lessonData = res.data.lesson;
-      const hasQuiz = lessonData?.quiz_data &&
-        JSON.parse(typeof lessonData.quiz_data === "string" ? lessonData.quiz_data : "[]").length > 0;
+      const hasQuiz = hasQuizQuestions(lessonData?.quiz_data);
       if (!hasQuiz && res.data.progress?.status !== "completed") {
         const completeEp = sid
           ? `/external/lessons/${id}/progress?student_id=${sid}`
@@ -122,21 +155,6 @@ export default function ExternalLessonViewer() {
   const parseMeta = (raw: string | null): LessonMeta => {
     if (!raw) return {};
     try { return JSON.parse(raw); } catch { return {}; }
-  };
-
-  const parseQuiz = (raw: any) => {
-    if (!raw) return { starter: [], exit: [] };
-    let parsed = raw;
-    if (typeof raw === "string") {
-      try { parsed = JSON.parse(raw); } catch { return { starter: [], exit: [] }; }
-    }
-    if (Array.isArray(parsed)) {
-      return { starter: [], exit: parsed };
-    }
-    return {
-      starter: Array.isArray(parsed.starter) ? parsed.starter : [],
-      exit: Array.isArray(parsed.exit) ? parsed.exit : (Array.isArray(parsed.questions) ? parsed.questions : []),
-    };
   };
 
   const quizzes = parseQuiz(lesson?.quiz_data);
@@ -260,49 +278,48 @@ export default function ExternalLessonViewer() {
               )}
 
               <p className="text-gray-500 font-bold mb-10 max-w-md mx-auto text-sm leading-relaxed">
-                {activeQuizType === "starter" 
-                  ? "Great job warming up your brain! Now dive into the video lesson." 
-                  : passed 
-                    ? "Awesome work mastering this module! You are ready for the next step." 
+                {activeQuizType === "starter"
+                  ? "Great job warming up your brain! Now dive into the video lesson."
+                  : passed
+                    ? "Awesome work mastering this module! You are ready for the next step."
                     : "Review the lesson materials and key points below, then try again to unlock the next lesson!"}
               </p>
 
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                 {activeQuizType === "starter" ? (
-                 <button onClick={() => { setActiveQuizType("none"); setQuizSubmitted(false); }} 
-  className="w-full sm:w-auto bg-[#3F2171] text-white px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-black transition-all shadow-xl">
-  Start Learning Lesson ➔
-</button>
+                 <button onClick={() => { setActiveQuizType("none"); setQuizSubmitted(false); }}
+                  className="w-full sm:w-auto bg-[#3F2171] text-white px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-black transition-all shadow-xl">
+                  Start Learning Lesson ➔
+                </button>
                 ) : passed ? (
                   <>
-       {nextLessonId && (
+                    {nextLessonId && (
                       <button onClick={() => {
                           setQuizSubmitted(false);
                           setActiveQuizType("none");
                           const sid = localStorage.getItem("active_student_id");
-                          // ALWAYS append student_id if present (vital for parent impersonation)
-                          const targetUrl = sid 
-                            ? `/external-lessons/${nextLessonId}?student_id=${sid}` 
+                          const targetUrl = sid
+                            ? `/external-lessons/${nextLessonId}?student_id=${sid}`
                             : `/external-lessons/${nextLessonId}`;
                           navigate(targetUrl);
                           window.location.reload();
-                        }} 
+                        }}
                         className="w-full sm:w-auto bg-[#3F2171] text-white px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-black transition-all shadow-xl">
                         Next Lesson ➔
                       </button>
                     )}
-<button onClick={() => navigate(`/external-subjects/${lesson?.topic?.subject_id}`)} 
-  className="w-full sm:w-auto bg-gray-100 text-gray-700 px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-gray-200 transition-all">
-  Return to Subject
-</button>
+                    <button onClick={() => navigate(`/external-subjects/${lesson?.topic?.subject_id}`)}
+                      className="w-full sm:w-auto bg-gray-100 text-gray-700 px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-gray-200 transition-all">
+                      Return to Subject
+                    </button>
                   </>
                 ) : (
                   <>
-                    <button onClick={resetQuiz} 
+                    <button onClick={resetQuiz}
                       className="w-full sm:w-auto bg-[#3F2171] text-white px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-black transition-all shadow-xl">
                       Try Again 🔄
                     </button>
-                    <button onClick={() => { setActiveQuizType("none"); setQuizSubmitted(false); }} 
+                    <button onClick={() => { setActiveQuizType("none"); setQuizSubmitted(false); }}
                       className="w-full sm:w-auto bg-gray-100 text-gray-700 px-10 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-gray-200 transition-all">
                       Review Lesson 📖
                     </button>
@@ -442,13 +459,29 @@ export default function ExternalLessonViewer() {
           </div>
         )}
 
-        {/* VIDEO PLAYER */}
+        {/* VIDEO PLAYER
+            FIX 2: Added onEnded handler so we know when the video finishes.
+            Slides are only shown AFTER the video ends (or via a manual toggle).
+            This prevents the "speed mismatch" where students see slides and
+            video simultaneously, with neither synced to the other.
+        */}
         {finalVideoUrl && (
           <div className="bg-black rounded-[2.5rem] overflow-hidden shadow-2xl relative group w-full border-4 border-gray-100">
-            <video controls className="w-full min-h-[300px] md:min-h-[500px] object-cover" preload="metadata" controlsList="nodownload">
+            <video
+              controls
+              className="w-full min-h-[300px] md:min-h-[500px] object-cover"
+              preload="metadata"
+              controlsList="nodownload"
+              onEnded={() => setVideoEnded(true)}
+            >
               <source src={finalVideoUrl} />
               Your browser does not support the video tag.
             </video>
+            {videoEnded && (
+              <div className="absolute top-4 right-4 bg-green-500 text-white px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest shadow-lg">
+                ✓ Video Complete
+              </div>
+            )}
           </div>
         )}
 
@@ -505,16 +538,41 @@ export default function ExternalLessonViewer() {
           </div>
         )}
 
-        {/* SLIDE DECK */}
+        {/* SLIDE DECK
+            FIX 2 (continued): Slides are shown only after the video ends,
+            or the student can reveal them manually. This prevents the visual
+            mismatch where the slide deck advances independently of the video.
+        */}
         {lesson.slide_url && (
           <div className="bg-white rounded-[2.5rem] p-8 md:p-12 shadow-sm border-2 border-gray-50">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="p-3 bg-[#3F2171]/10 rounded-2xl"><Presentation size={22} className="text-[#3F2171]"/></div>
-              <h2 className="text-xl font-black text-gray-800 uppercase tracking-tight italic">Lesson Slides</h2>
+            <div className="flex items-center justify-between gap-3 mb-6">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-[#3F2171]/10 rounded-2xl"><Presentation size={22} className="text-[#3F2171]"/></div>
+                <div>
+                  <h2 className="text-xl font-black text-gray-800 uppercase tracking-tight italic">Lesson Slides</h2>
+                  {!videoEnded && (
+                    <p className="text-xs text-gray-400 font-medium mt-0.5">Watch the video first, then explore the slides</p>
+                  )}
+                </div>
+              </div>
+              {!videoEnded && !showSlides && (
+                <button
+                  onClick={() => setShowSlides(true)}
+                  className="text-[10px] font-black uppercase tracking-widest text-gray-400 hover:text-[#3F2171] transition-colors border border-gray-200 px-4 py-2 rounded-xl"
+                >
+                  Show anyway
+                </button>
+              )}
             </div>
-            <div className="w-full bg-gray-100 rounded-2xl overflow-hidden border-2 border-gray-200">
-              <iframe src={lesson.slide_url} className="w-full h-[400px]" frameBorder="0" allowFullScreen title="Lesson Presentation"></iframe>
-            </div>
+            {(videoEnded || showSlides || !finalVideoUrl) ? (
+              <div className="w-full bg-gray-100 rounded-2xl overflow-hidden border-2 border-gray-200">
+                <iframe src={lesson.slide_url} className="w-full h-[400px]" frameBorder="0" allowFullScreen title="Lesson Presentation"></iframe>
+              </div>
+            ) : (
+              <div className="w-full h-32 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 flex items-center justify-center">
+                <p className="text-gray-400 font-bold text-sm">Slides available after watching the video</p>
+              </div>
+            )}
           </div>
         )}
 
