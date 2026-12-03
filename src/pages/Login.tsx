@@ -58,12 +58,14 @@ const Login: React.FC = () => {
       }
       
     } catch (error: any) {
-      if (error.response?.status === 403 && error.response?.data?.status === 'unverified') {
-        navigate("/verify-notice", { 
-          state: { 
-            email: error.response.data.email,
-            message: error.response.data.message 
-          } 
+      // Backend sends { email_verification_required: true } for unverified accounts
+      // (it never sent status: 'unverified', so this branch was never reached before).
+      if (error.response?.status === 403 && error.response?.data?.email_verification_required) {
+        navigate("/verify-notice", {
+          state: {
+            email: payload.email,
+            message: error.response.data.message,
+          },
         });
       } else {
         // Handle 422 or 401 errors

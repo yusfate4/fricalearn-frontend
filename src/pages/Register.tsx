@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import {
@@ -15,12 +15,46 @@ import {
   ArrowLeft,
 } from "lucide-react";
 
+// ── Cloudflare Turnstile (only renders when VITE_TURNSTILE_SITE_KEY is set) ──
+declare global { interface Window { turnstile?: any } }
+
+function TurnstileWidget({ onToken }: { onToken: (t: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const siteKey = (import.meta as any).env?.VITE_TURNSTILE_SITE_KEY as string | undefined;
+
+  useEffect(() => {
+    if (!siteKey) return;
+    const render = () => {
+      if (ref.current && window.turnstile && !ref.current.hasChildNodes()) {
+        window.turnstile.render(ref.current, {
+          sitekey: siteKey,
+          callback: onToken,
+          "expired-callback": () => onToken(""),
+        });
+      }
+    };
+    if (window.turnstile) { render(); return; }
+    const s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    s.async = true;
+    s.onload = render;
+    document.head.appendChild(s);
+  }, [siteKey]);
+
+  return siteKey ? <div ref={ref} className="flex justify-center" /> : null;
+}
+
 export default function Register() {
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [error, setError] = useState("");
+
+  // Bot protection: form start time, hidden honeypot, captcha token
+  const formStartedAt = useRef<number>(Date.now());
+  const [website, setWebsite] = useState("");
+  const [cfToken, setCfToken] = useState("");
 
   const [formData, setFormData] = useState({
     name: "",
@@ -35,7 +69,12 @@ export default function Register() {
     setLoading(true);
     setError("");
     try {
-      await api.post("/auth/register", formData);
+      await api.post("/auth/register", {
+        ...formData,
+        website,                                   // honeypot — must stay empty
+        form_started_at: formStartedAt.current,    // rejected if submitted too fast
+        cf_turnstile_token: cfToken,               // only checked when Turnstile is configured
+      });
       setShowModal(true);
     } catch (error: any) {
       setError(
@@ -48,7 +87,9 @@ export default function Register() {
 
   const closeModalAndRedirect = () => {
     setShowModal(false);
-    navigate("/parent/dashboard");
+    navigate("/login", {
+      state: { message: "Check your inbox and click the verification link, then log in." },
+    });
   };
 
   return (
@@ -83,7 +124,7 @@ export default function Register() {
               onClick={closeModalAndRedirect}
               className="w-full bg-[#3F2171] text-white py-5 rounded-2xl font-black uppercase tracking-widest text-xs hover:bg-black transition-all shadow-lg"
             >
-              Continue to Dashboard
+              Continue to Login
             </button>
           </div>
         </div>
@@ -138,6 +179,23 @@ export default function Register() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            {/* Honeypot — hidden from people, bots fill it in */}
+            <div
+              aria-hidden="true"
+              style={{ position: "absolute", left: "-10000px", top: "auto", width: 1, height: 1, overflow: "hidden" }}
+            >
+              <label>
+                Website
+                <input
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                />
+              </label>
+            </div>
             {/* Full Name */}
             <div className="space-y-1">
               <label className="text-[10px] font-black uppercase tracking-widest text-gray-400 ml-5">
@@ -235,6 +293,9 @@ export default function Register() {
                 />
               </div>
             </div>
+
+            {/* Security check */}
+            <TurnstileWidget onToken={setCfToken} />
 
             {/* Submit Button */}
             <button
