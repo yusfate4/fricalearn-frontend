@@ -250,7 +250,7 @@ export default function ParentMessages() {
         {/* ── Input bar ─── */}
         <div className="px-3 py-3 sm:px-5 sm:py-4 bg-white border-t border-gray-100 sm:rounded-b-[2rem] shrink-0">
           <form onSubmit={handleSend} className="flex gap-2 items-center">
-            <input type="file" ref={fileInputRef} onChange={handleImageSelect} className="hidden" accept="image/*"/>
+            <input type="file" ref={fileInputRef} onChange={handleImageSelect} className="hidden" accept="image/jpeg,image/png,image/webp"/>
             {/* Image button */}
             <button type="button" onClick={() => fileInputRef.current?.click()}
               className="p-2.5 sm:p-3 bg-gray-50 rounded-xl text-gray-400 hover:text-gray-700 transition-colors shrink-0">

@@ -177,7 +177,7 @@ export default function PaywallModal({ open, onClose, onUnlocked }: PaywallModal
 
               {/* Receipt upload */}
               <label className="block border-4 border-dashed border-gray-100 rounded-2xl p-5 text-center cursor-pointer hover:border-[#3F2171] transition-all">
-                <input type="file" className="hidden" accept="image/*,application/pdf"
+                <input type="file" className="hidden" accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={(e) => { setReceipt(e.target.files?.[0] || null); setError(null); }}/>
                 <Upload size={20} className="text-[#3F2171] mx-auto mb-1"/>
                 <p className="font-black text-gray-700 uppercase text-[10px] tracking-widest">

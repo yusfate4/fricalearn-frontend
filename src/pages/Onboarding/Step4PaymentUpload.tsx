@@ -240,7 +240,7 @@ export default function Step4PaymentUpload() {
 
                   {/* Receipt upload */}
                   <label className="block w-full border-4 border-dashed border-gray-100 rounded-[2rem] p-10 text-center cursor-pointer hover:border-[#3F2171] transition-all bg-gray-50/30 group">
-                    <input type="file" className="hidden" onChange={handleFileUpload} accept="image/*,application/pdf"/>
+                    <input type="file" className="hidden" onChange={handleFileUpload} accept="image/jpeg,image/png,image/webp,application/pdf"/>
                     {receiptPreview ? (
                       <div className="flex flex-col items-center gap-3">
                         <img src={receiptPreview} alt="Receipt preview" className="max-h-40 rounded-2xl shadow-lg"/>

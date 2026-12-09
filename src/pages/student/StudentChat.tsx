@@ -288,7 +288,7 @@ export default function StudentChat() {
           >
             <input
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               ref={fileInputRef}
               onChange={handleImageSelect}
               className="hidden"

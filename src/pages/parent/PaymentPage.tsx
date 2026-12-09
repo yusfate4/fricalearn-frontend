@@ -145,7 +145,7 @@ export default function PaymentPage() {
                   type="file"
                   className="hidden"
                   onChange={handleFileUpload}
-                  accept="image/*,application/pdf"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
                 />
                 <div className="flex flex-col items-center gap-4">
                   <div className="bg-white p-6 rounded-2xl shadow-sm group-hover:scale-110 transition-transform duration-500">
