@@ -143,7 +143,18 @@ export default function AdminChatList() {
                       <div className={`max-w-[75%] rounded-2xl px-4 py-3 ${
                         isAdmin ? "bg-[#3F2171] text-white" : "bg-gray-100 text-gray-700"
                       }`}>
-                        <p className="text-sm font-medium leading-relaxed">{m.message}</p>
+                        {m.image_path && /^https:\/\//i.test(m.image_path) && (
+                          <a href={m.image_path} target="_blank" rel="noreferrer">
+                            <img src={m.image_path} alt="Photo from chat" className="rounded-xl max-h-64 mb-2 object-contain bg-white/10" />
+                          </a>
+                        )}
+                        {m.audio_path && /^https:\/\//i.test(m.audio_path) && (
+                          <audio controls src={m.audio_path} className="mb-2 max-w-full" />
+                        )}
+                        {m.message && <p className="text-sm font-medium leading-relaxed whitespace-pre-wrap">{m.message}</p>}
+                        {!m.message && !m.image_path && !m.audio_path && (
+                          <p className="text-xs italic opacity-60">(attachment could not be loaded)</p>
+                        )}
                         <p className={`text-[9px] font-bold mt-1 ${isAdmin ? "text-white/50" : "text-gray-400"}`}>
                           {new Date(m.created_at).toLocaleString("en-GB",{hour:"2-digit",minute:"2-digit",day:"numeric",month:"short"})}
                         </p>

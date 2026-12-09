@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import api from "../api/axios";
+import TurnstileWidget, { type TurnstileHandle, TURNSTILE_SITE_KEY } from "../components/TurnstileWidget";
 import {
   Loader2,
   AlertCircle,
@@ -22,6 +23,8 @@ const Login: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [cfToken, setCfToken] = useState("");          // Cloudflare "Verify you are human"
+  const turnstileRef = useRef<TurnstileHandle>(null);
   
   // Check if we arrived here from registration (to show a friendly reminder)
   const successMsg = location.state?.message;
@@ -34,7 +37,8 @@ const Login: React.FC = () => {
     // 🚀 LEAD CONSULTANT TIP: Explicitly clean the payload
     const payload = { 
       email: email.trim().toLowerCase(), 
-      password: password.trim() 
+      password: password.trim(),
+      cf_turnstile_token: cfToken,   // only checked when Turnstile is configured on the server
     };
 
     try {
@@ -72,6 +76,7 @@ const Login: React.FC = () => {
         const message = error.response?.data?.message || "Login failed. Please check your credentials.";
         setError(message);
       }
+      turnstileRef.current?.reset(); // a security-check token works only once
     } finally {
       setLoading(false);
     }
@@ -191,8 +196,11 @@ const Login: React.FC = () => {
               </div>
             </div>
 
+            {/* Security check */}
+            <TurnstileWidget ref={turnstileRef} onToken={setCfToken} />
+
             <button
-              disabled={loading}
+              disabled={loading || (!!TURNSTILE_SITE_KEY && !cfToken)}
               type="submit"
               className="group w-full bg-[#3F2171] text-white py-5 rounded-[2rem] font-black uppercase tracking-[0.2em] text-xs shadow-xl hover:bg-[#1A1A40] transition-all flex items-center justify-center gap-3 mt-4"
             >

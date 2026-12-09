@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api/axios";
+import TurnstileWidget, { type TurnstileHandle, TURNSTILE_SITE_KEY } from "../components/TurnstileWidget";
 import {
   User,
   Mail,
@@ -15,35 +16,6 @@ import {
   ArrowLeft,
 } from "lucide-react";
 
-// ── Cloudflare Turnstile (only renders when VITE_TURNSTILE_SITE_KEY is set) ──
-declare global { interface Window { turnstile?: any } }
-
-function TurnstileWidget({ onToken }: { onToken: (t: string) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const siteKey = (import.meta as any).env?.VITE_TURNSTILE_SITE_KEY as string | undefined;
-
-  useEffect(() => {
-    if (!siteKey) return;
-    const render = () => {
-      if (ref.current && window.turnstile && !ref.current.hasChildNodes()) {
-        window.turnstile.render(ref.current, {
-          sitekey: siteKey,
-          callback: onToken,
-          "expired-callback": () => onToken(""),
-        });
-      }
-    };
-    if (window.turnstile) { render(); return; }
-    const s = document.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    s.async = true;
-    s.onload = render;
-    document.head.appendChild(s);
-  }, [siteKey]);
-
-  return siteKey ? <div ref={ref} className="flex justify-center" /> : null;
-}
-
 export default function Register() {
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
@@ -55,6 +27,7 @@ export default function Register() {
   const formStartedAt = useRef<number>(Date.now());
   const [website, setWebsite] = useState("");
   const [cfToken, setCfToken] = useState("");
+  const turnstileRef = useRef<TurnstileHandle>(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -80,6 +53,7 @@ export default function Register() {
       setError(
         error.response?.data?.message || "Registration failed. Try again.",
       );
+      turnstileRef.current?.reset(); // a security-check token works only once
     } finally {
       setLoading(false);
     }
@@ -295,11 +269,11 @@ export default function Register() {
             </div>
 
             {/* Security check */}
-            <TurnstileWidget onToken={setCfToken} />
+            <TurnstileWidget ref={turnstileRef} onToken={setCfToken} />
 
             {/* Submit Button */}
             <button
-              disabled={loading}
+              disabled={loading || (!!TURNSTILE_SITE_KEY && !cfToken)}
               type="submit"
               className="w-full bg-[#3F2171] text-white py-5 rounded-[2rem] font-black uppercase tracking-[0.2em] text-xs shadow-xl hover:bg-[#1A1A40] transition-all flex items-center justify-center gap-3 disabled:opacity-50 mt-4"
             >

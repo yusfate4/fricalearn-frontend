@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback } from "react";
 import api from "../../api/axios";
 import { AdminShell } from "../../components/admin/AdminShell";
 import {
+
+
   CreditCard, Clock, CheckCircle2, XCircle, AlertCircle,
   ChevronDown, ChevronUp, Loader2, Eye, ExternalLink,
   RefreshCw, Crown,
@@ -12,6 +14,27 @@ type Tab = "pending" | "expiring" | "expired";
 function CurrencyAmount({ amount, currency }: { amount: number; currency: string }) {
   const sym = currency === "GBP" ? "£" : "₦";
   return <span className="font-black text-gray-700">{sym}{Number(amount).toLocaleString()}</span>;
+}
+
+/**
+ * Opens a payment receipt through the secure, logged-in API endpoint
+ * (receipts are no longer public files). Cloudinary receipts open directly.
+ */
+async function openReceipt(p: any) {
+  const path: string = p.receipt_path || "";
+  if (/^https:\/\//i.test(path)) { window.open(path, "_blank", "noopener"); return; }
+  const win = window.open("", "_blank"); // open now so the browser doesn't block the pop-up
+  try {
+    const res = await api.get(`/admin/payments/${p.id}/receipt`, { responseType: "blob" });
+    const url = URL.createObjectURL(res.data);
+    if (win) win.location.href = url; else window.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (e: any) {
+    let msg = "Could not open the receipt.";
+    try { msg = JSON.parse(await e?.response?.data?.text?.())?.message || msg; } catch { /* keep default */ }
+    if (win) win.close();
+    alert(msg);
+  }
 }
 
 export default function AdminPayments() {
@@ -130,10 +153,10 @@ export default function AdminPayments() {
                           <div className="flex items-center gap-3">
                             <CurrencyAmount amount={p.amount} currency={p.currency}/>
                             {p.receipt_path && (
-                              <a href={`https://api.fricalearn.com/storage/${p.receipt_path}`} target="_blank" rel="noreferrer"
+                              <button type="button" onClick={() => openReceipt(p)} title="View receipt"
                                 className="p-2 rounded-xl bg-gray-100 text-gray-500 hover:bg-[#3F2171] hover:text-white transition-all">
                                 <ExternalLink size={14}/>
-                              </a>
+                              </button>
                             )}
                             <button onClick={() => approve(p.id)} disabled={approving === p.id}
                               className="flex items-center gap-1.5 px-4 py-2 bg-green-500 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-green-600 transition-all disabled:opacity-50">

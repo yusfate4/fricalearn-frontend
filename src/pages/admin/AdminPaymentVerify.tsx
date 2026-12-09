@@ -3,6 +3,29 @@ import api from "../../api/axios";
 import { AdminShell } from "../../components/admin/AdminShell";
 import { History, CheckCircle2, XCircle, Loader2, ExternalLink, Search } from "lucide-react";
 
+
+
+/**
+ * Opens a payment receipt through the secure, logged-in API endpoint
+ * (receipts are no longer public files). Cloudinary receipts open directly.
+ */
+async function openReceipt(p: any) {
+  const path: string = p.receipt_path || "";
+  if (/^https:\/\//i.test(path)) { window.open(path, "_blank", "noopener"); return; }
+  const win = window.open("", "_blank"); // open now so the browser doesn't block the pop-up
+  try {
+    const res = await api.get(`/admin/payments/${p.id}/receipt`, { responseType: "blob" });
+    const url = URL.createObjectURL(res.data);
+    if (win) win.location.href = url; else window.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (e: any) {
+    let msg = "Could not open the receipt.";
+    try { msg = JSON.parse(await e?.response?.data?.text?.())?.message || msg; } catch { /* keep default */ }
+    if (win) win.close();
+    alert(msg);
+  }
+}
+
 export default function AdminPaymentVerify() {
   const [payments, setPayments] = useState<any[]>([]);
   const [loading, setLoading]   = useState(true);
@@ -96,10 +119,10 @@ export default function AdminPaymentVerify() {
                       </td>
                       <td className="px-5 py-4">
                         {p.receipt_path && (
-                          <a href={`https://api.fricalearn.com/storage/${p.receipt_path}`} target="_blank" rel="noreferrer"
+                          <button type="button" onClick={() => openReceipt(p)} title="View receipt"
                             className="p-2 rounded-xl bg-gray-100 text-gray-500 hover:bg-[#3F2171] hover:text-white transition-all inline-flex">
                             <ExternalLink size={13}/>
-                          </a>
+                          </button>
                         )}
                       </td>
                     </tr>
